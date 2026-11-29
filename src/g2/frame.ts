@@ -6,6 +6,7 @@ import type { Session } from '../core/session.ts';
 import { ago, freshDot, money, money0, moveMark, pctText, px, signed, signedMoney, zoneText } from '../core/format.ts';
 import { bar, rungMarks } from './bar.ts';
 import { extent, stepLabel, type Candle, type Range } from '../core/candles.ts';
+import { discipline, disciplineLine } from '../core/discipline.ts';
 
 
 export const W = 576;
@@ -65,6 +66,7 @@ export interface ViewTrade {
   price: number;
   pnl: number;
   ts: string;
+  reason: 'zone' | 'manual' | 'stop';
 }
 
 export interface ViewState {
@@ -80,6 +82,8 @@ export interface ViewState {
   flash: Flash | null;
   /** Detail view: the chart for the selected symbol, when one has been fetched. */
   chart?: ViewChart | null;
+  /** Detail view: one-line backtest proof for the selected symbol, when fetched. */
+  proof?: string | null;
   /** `✓ Bought 4 NVDA @ $119.40 — Undo` for 5 s after a trade. */
   toast: string | null;
   trades: ViewTrade[];
@@ -276,6 +280,7 @@ function detail(s: ViewState): Line[] {
       level: 1,
     },
     { text: clip(`  buy ${zoneText(t.buy.low, t.buy.high)}   sell ${zoneText(t.sell.low, t.sell.high)}`), level: 3 },
+    ...(s.proof ? [{ text: clip(`  ${s.proof}`), level: 2 as const }] : []),
     ...(q.reason ? [{ text: clip(`  ${q.reason.slice(0, 64)}`), level: 1 as const }] : []),
     {
       text: spread(
@@ -312,6 +317,7 @@ function portfolio(s: ViewState): Line[] {
   lines.push(
     { text: '', level: 0 },
     { text: spread(`  Cash ${money(s.book.cash)}`, `realised ${money(realizedTotal(s.book))}`), level: 2 },
+    { text: clip(`  ${disciplineLine(discipline(s.trades))}`), level: 2 },
     { text: clip('TAP: back    LONG: journal'), level: 1, rule: true },
   );
   return lines;

@@ -11,6 +11,7 @@ import { connect, type Gesture, type MenuAction } from './sdk.ts';
 import { renderCandles, type ChartMap } from './chart.ts';
 import { nextRange, type Candle, type History, type Range } from '../core/candles.ts';
 import { textSpark } from './bar.ts';
+import { proofLine, type BacktestResult } from '../core/backtest.ts';
 import { mountMirror } from './mirror.ts';
 
 const POLL_MS = 5000;
@@ -89,6 +90,8 @@ export class App {
   range: Range = '1D';
   /** Cached history for the symbol on screen; a range change refetches. */
   history: History | null = null;
+  /** One-line backtest proof for the symbol on screen, fetched with its history. */
+  proof: string | null = null;
   sel = 0;
   field = 0;
   undo: Snapshot | null = null;
@@ -347,8 +350,9 @@ export class App {
       field: this.field,
       flash: this.flash,
       chart: this.chartView(),
+      proof: this.proof,
       toast: this.toast,
-      trades: this.trades.map(({ symbol, side, qty, price, pnl, ts }) => ({ symbol, side, qty, price, pnl, ts })),
+      trades: this.trades.map(({ symbol, side, qty, price, pnl, ts, reason }) => ({ symbol, side, qty, price, pnl, ts, reason })),
       now: Date.now(),
       mono: this.mono,
     };
@@ -382,6 +386,15 @@ export class App {
       // No history is a missing chart, not a broken screen: the detail view drops the
       // sparkline and says so, and the watchlist keeps working.
       this.history = null;
+    }
+    // The proof rides along with the history fetch; a failed proof is a missing line,
+    // never a broken screen.
+    try {
+      const r = await fetch(`/api/backtest?symbol=${encodeURIComponent(sym)}`);
+      const b = r.ok ? ((await r.json()) as BacktestResult & { error?: string }) : null;
+      this.proof = b && !b.error && b.points > 0 ? proofLine(b) : null;
+    } catch {
+      this.proof = null;
     }
   }
 

@@ -1,8 +1,10 @@
 # TargetGlance
 
-**Glanceable buy-zone / sell-zone alerts for stocks + crypto on Even Realities G2.**
-Set an entry and an exit zone, read a live range bar in half a second, paper-trade with one tap.
-No broker or exchange API keys, no accounts, no real orders.
+**The plan-first trading app for Even Realities G2 — Plan → Proof → Alert → Grade.**
+Set your buy/sell zones in advance. Before the plan may alert you, the app replays the same
+live crossing engine over last month's real closes and shows the proof on the glasses.
+Alerts fire only on crossings; afterwards the journal grades your discipline.
+No broker or exchange API keys, no accounts, no real orders — paper only.
 
 Track 03 — Exchanges & Stocks · 576×288 · Even G2
 
@@ -35,7 +37,7 @@ seed a portfolio, reset). Everything is one process on one port: the app and its
 share an origin, so there is no CORS and no second terminal.
 
 ```bash
-npm test             # 155 tests: alerts, ladder, PnL, parser, API, controller, layout, SDK page,
+npm test             # 167 tests: alerts, ladder, PnL, parser, API, controller, layout, SDK page,
                      #   state trust boundary, candle bitmap — plus the 90 s demo, live, over HTTP
 npm run probe        # which live sources answer from this machine right now?
 npm run proxy        # OPTIONAL: same quote service on :8787 if you want it separate
@@ -87,9 +89,9 @@ permission is a host whitelist, so an unlisted host fails silently.
 | **Watchlist** | 3 rows at a time, price, day move, session chip, freshness dot, distance-to-sell bar. The window follows the selection, so the `>` marker is always on screen even with 12 symbols. Header shows paper equity and open PnL. |
 | **Alert flash** | One line naming the zone (or rung, or stop), the price and the target; one paper order with its cost and share of cash; a single primary action. |
 | **Editor** | Buy zone, sell zone, stop, take-profit rungs. Swipe adjusts the row, **tap moves to the next field** (all four are reachable — it used to stay on the buy row), **double-tap applies a quick-set** (−10 / −6 / −4 / +4 / +6 / +10 % from the current price), long-press saves. |
-| **Portfolio** | Positions, average cost, unrealised PnL, cash and realised PnL (says "flat" when every trade is closed). |
+| **Portfolio** | Positions, average cost, unrealised PnL, cash and realised PnL (says "flat" when every trade is closed) — plus your **Discipline line**: the share of trades that came from your own alerts. |
 | **Journal** | Last 5 trades with side, quantity, fill, realised PnL and time. |
-| **Chart / detail** | Price, day move, session, your zones, stop, position and ladder with a 288×144 candle chart below them; swipe cycles 1D / 5D / 1M. |
+| **Chart / detail** | Price, day move, session, your zones, stop, position and ladder with a 288×144 candle chart below them; swipe cycles 1D / 5D / 1M. Under the zones sits the **proof line**: your plan replayed on last month's closes (`PROOF · 2 BUYS · PLAN -1.1% VS HOLD -30.1% · 1 STOP`). |
 
 **Gestures:** swipe up/down select (or change the chart's range on the detail screen) · tap
 open/confirm · double-tap back (or cycle the `ALL/STOCKS/CRYPTO` filter on the watchlist) ·
@@ -104,16 +106,43 @@ build, so the phrase box in Judge Mode does the parsing.
 at the bold step when a row needs you (`ZONE HIT`, `STOP HIT`, a price sitting in a zone).
 Per-row shading is not a thing on this hardware, and the preview reflects that.
 
-### The three ideas that make it more than a ticker
+### The six ideas that make it more than a ticker
 
 1. **Zones, not points.** `BUY 118-122` is a decision; `BUY 118.00` is a hope.
-2. **The buy→sell loop is automatic.** Buy-zone alerts fire while you are flat, sell-zone
+2. **Proof before alerts.** `GET /api/backtest` replays your saved zones over the 1M daily
+   closes using the *same* `pollAlert` engine and paper book the glasses run live — no
+   second, friendlier simulator. In the month NVDA fell 30%, a proved plan (buy 155-162,
+   sell 164-168, stop 140) lost 1.1%: its stop fired. Proof does not promise profit; it
+   shows the damage in advance. The companion has the full report (every replayed trade);
+   the glasses detail screen carries the one-line version.
+3. **The buy→sell loop is automatic.** Buy-zone alerts fire while you are flat, sell-zone
    alerts fire while you hold. After a paper buy the sell alert is armed by definition —
    there is no "armed" flag to desync, and nothing ever sells without an explicit tap.
-3. **The exit is a ladder, not a hope.** While holding, the sell side becomes three rungs
-   (`+15%`, `+30%`, your own sell zone) drawn under each row as `○○○ → ●○○ → ●●○ → ●●●`.
-   A tap sells one third; the last rung sells what is left. A stop-zone breach exits the lot
-   and says so. Never auto-sells.
+4. **The exit is a ladder, not a hope — and you get graded.** While holding, the sell side
+   becomes three rungs (`+15%`, `+30%`, your own sell zone) drawn under each row as
+   `○○○ → ●○○ → ●●○ → ●●●`. A tap sells one third; the last rung sells what is left. A
+   stop-zone breach exits the lot and says so. Never auto-sells. And the journal grades
+   the session: **Discipline = on-plan trades / all trades** — zone alerts and honored
+   stops count for you, manual taps count as the impulse, honestly.
+5. **Don't trust your numbers? The machine drafts its own — and submits to the same
+   grade.** Auto-plan measures the asset's daily volatility (σ) from the first half of
+   the month and drafts zones in σ steps around the split price: buy 1–2σ under, sell
+   2–3σ over, stop 3σ under. The proof then grades that draft on the second half — days
+   the draft never saw (walk-forward, no peeking). On NVDA's crash month the draft
+   (σ 3.7%/day, anchored at 166.19) took 2 buys and its stop and lost 0.45% while
+   holding lost 9.45% over the same days. **A/B proof** runs your zones against the
+   draft on the same graded days and declares a winner by plan return — on NVDA the
+   draft won by 0.61 pts. If you adopt the draft, it still has to pass the app's own
+   zone validation against today's price.
+6. **The Proof Lab: statistics, not a single path.** One historical month is one path
+   the market happened to take. **Monte Carlo** bootstraps the asset's real daily
+   returns into 1,000 synthetic months starting at today's close and grades the plan
+   on all of them (seeded — same data, same answer): NVDA's story zones beat holding
+   in 86.6% of those months, worst case −1.7%, while median holding lost 32.7%. The
+   **Optimizer** sweeps the draft width (×0.5–×2) on the training half and grades the
+   winner on the unseen half — on NVDA the tightest width won in-sample by barely
+   trading (0% vs holding −22.8%) and held up out-of-sample (−0.4% vs −9.5%). Both
+   grades are always shown, labelled in-sample or unseen, never blended.
 
 ### Honesty features (they matter to judges)
 
@@ -266,25 +295,13 @@ tests/        core · alerts · paper · server · app (controller lifecycle) ·
 `npm run proxy` and the dev server mount the **same** `src/server/handler.ts`, so there is one
 implementation of the API and three hosts: the Vercel adapter in `api/` is the third.
 
-## Voice in, Telegram out
+## Voice in
 
 **Voice (companion).** The 🎤 Speak button uses the browser's built-in speech recognition
 (Chrome): say "SOL buy 140 sell 180", the phrase lands in the text box and the same regex
 parser runs. No key, no server, no audio leaves the browser. On the glasses the temple
 hold shows the same phrase format; the G2 microphone's raw PCM still has no STT behind
 it, and this build does not pretend otherwise.
-
-**Telegram alerts (optional).** The glasses can only alert while the app is open, so the
-server also drives a Telegram bot — the second screen. Create a bot with @BotFather, set
-`TARGETGLANCE_TG_TOKEN` on the server, restart, and message the bot once to pair. It
-pushes the moment a poll crosses one of your zones (`● BUY ZONE HIT · SOL @ 139`), using
-the same crossing-only engine as the glasses, and a reply like
-`NVDA buy 118-122 sell 148-152 stop 110` sets zones through the same parser — the glasses
-pick them up on their next poll. `/status` answers with live prices and zone state,
-`/zones` with your targets. The token is server-only and never returned by an API
-(`/api/telegram/status` answers with two booleans). Alert pushes run on the dev and
-standalone servers; on the hosted (serverless) deployment the bot's reply half works
-through a webhook and pushes pause with the instance — stated here, not hidden.
 
 ## What is deliberately not here
 

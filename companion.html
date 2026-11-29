@@ -127,13 +127,20 @@
       </section>
 
       <section>
-        <h2>TELEGRAM ALERTS — THE SECOND SCREEN</h2>
-        <div id="tgStatus" class="dim">…</div>
-        <div class="dim" style="margin-top:6px;font-size:11px">
-          The glasses can only alert while the app is open; the bot reaches you any time the server runs.
-          It pushes zone hits, and a reply like <code>NVDA buy 118-122 sell 148-152</code> sets zones with the
-          same parser — they appear on the glasses on the next poll. Commands: <code>/status</code> · <code>/zones</code> · <code>/help</code>
+        <h2>PLAN PROOF — YOUR ZONES, REPLAYED ON HISTORY</h2>
+        <div class="row">
+          <select id="proofSym"></select>
+          <button id="runProof">Run proof</button>
+          <button id="draftPlan">✨ Draft my plan</button>
+          <button id="abProof">A/B: mine vs draft</button>
+          <button id="mcProof">🎲 Monte Carlo</button>
+          <button id="optPlan">🧪 Optimize</button>
+          <span id="proofMeta" class="dim"></span>
         </div>
+        <div id="proofOut" class="dim">The live alert engine replays your saved zones over the last month of daily closes — same crossing rules, same ladder, same stops. A plan you have not proved is a guess.</div>
+        <h2 style="margin-top:14px">DISCIPLINE — DID YOU FOLLOW YOUR OWN PLAN?</h2>
+        <div id="disciplineOut" class="dim">…</div>
+        <div class="dim" style="font-size:11px">Zone trades and honored stops are on-plan. Manual trades — including Judge Mode seeds — count as the impulse, honestly.</div>
       </section>
 
       <section>

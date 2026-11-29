@@ -5,6 +5,10 @@ import { START_CASH, emptyBook, buy, ladderFor, type Book } from '../core/paper.
 import { fmt as fmtPrice } from '../core/format.ts';
 import { RANGES, stepLabel, type History, type Range } from '../core/candles.ts';
 import { renderCandles } from '../g2/chart.ts';
+import { proofLine, type BacktestResult } from '../core/backtest.ts';
+import { discipline, disciplineLine } from '../core/discipline.ts';
+import { monteCarloLine } from '../core/montecarlo.ts';
+import type { Trade } from '../core/paper.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const state: Record<'targets' | 'book' | 'alerts' | 'trades' | 'watchlist', unknown> = {
@@ -34,9 +38,10 @@ async function loadAll() {
   renderChips();
   renderTargets();
   renderChartSymbols();
+  renderProofSymbols();
+  renderDiscipline();
   void renderChart();
   void renderProviders();
-  void renderTelegram();
   renderSim();
   renderToggles();
 }
@@ -115,23 +120,6 @@ async function renderProviders() {
       return tr;
     }),
   );
-}
-
-/** Telegram bot status: booleans from the server, never the token. */
-async function renderTelegram() {
-  let s: any = null;
-  try {
-    s = await fetch('/api/telegram/status').then((r) => r.json());
-  } catch {
-    s = null;
-  }
-  $('tgStatus').innerHTML = !s
-    ? '<span class="bad">status unavailable</span>'
-    : s.configured
-      ? s.paired
-        ? '<span class="good">bot live · chat paired · alerts on</span>'
-        : '<span class="good">bot live</span> · message the bot once to pair this chat'
-      : '<span class="dim">not configured</span> — create a bot with @BotFather, set <code>TARGETGLANCE_TG_TOKEN</code> on the server, restart, then message the bot.';
 }
 
 /**
@@ -254,7 +242,33 @@ async function refreshQuotes() {
 
 async function refreshLog() {
   const [trades, alerts, book] = await Promise.all([get('trades'), get('alerts'), get('book')]);
+  state.trades = trades ?? [];
+  renderDiscipline();
   $('log').textContent = JSON.stringify({ alerts, positions: book?.positions ?? {}, trades: (trades ?? []).slice(0, 5) }, null, 1);
+}
+
+/** Proof + discipline: the two numbers no ticker app shows. */
+function renderProofSymbols() {
+  const sel = $('proofSym') as HTMLSelectElement;
+  const keep = sel.value;
+  sel.replaceChildren(
+    ...(state.watchlist as string[]).map((sym) => {
+      const o = document.createElement('option');
+      o.value = sym;
+      o.textContent = sym;
+      return o;
+    }),
+  );
+  if (keep && (state.watchlist as string[]).includes(keep)) sel.value = keep;
+}
+
+function renderDiscipline() {
+  const d = discipline((state.trades ?? []) as Trade[]);
+  $('disciplineOut').innerHTML =
+    d.score === null
+      ? 'DISCIPLINE — · NO TRADES YET. Your first on-plan trade starts the grade.'
+      : `<span class="${d.score >= 80 ? 'good' : d.score >= 50 ? '' : 'bad'}">${disciplineLine(d)}</span>` +
+        (d.manual ? ` · ${d.manual} manual trade${d.manual === 1 ? '' : 's'} counted as impulse` : ' · every trade came from an alert');
 }
 
 /** clipboard is blocked in some frames, so fall back to selecting the text. */
@@ -355,6 +369,147 @@ function wire() {
     };
     rec.onend = () => (btn.textContent = '🎤 Speak');
     rec.start();
+  };
+
+  $('runProof').onclick = async () => {
+    const sym = ($('proofSym') as HTMLSelectElement).value;
+    if (!sym) return;
+    $('proofMeta').textContent = 'replaying…';
+    try {
+      const r = (await fetch(`/api/backtest?symbol=${encodeURIComponent(sym)}`).then((x) => x.json())) as BacktestResult & {
+        step: string; source: string; mock: boolean; targets: Targets;
+      };
+      if ((r as any).error) throw new Error((r as any).error);
+      const t = r.targets;
+      $('proofMeta').textContent = `${r.points} daily closes · ${r.mock ? 'MOCK history' : r.source} · zones buy ${t.buy.low}-${t.buy.high} · sell ${t.sell.low}-${t.sell.high}${t.stop ? ` · stop ${t.stop}` : ''}`;
+      const verdict =
+        r.buys === 0
+          ? 'Your zones never fired in this window — the buy zone may be too far from where this asset actually trades.'
+          : r.planPct > r.holdPct
+            ? `The plan beat holding by ${(r.planPct - r.holdPct).toFixed(1)} pts — the ladder earned its keep.`
+            : `Holding beat the plan by ${(r.holdPct - r.planPct).toFixed(1)} pts — consider a wider sell zone or a later first rung.`;
+      const tradeLines = r.trades
+        .map((x) => `${new Date(x.ts).toISOString().slice(0, 10)} ${x.side} ${x.qty} @ ${x.price}${x.reason === 'stop' ? ' (stop)' : ''}`)
+        .join('<br>');
+      $('proofOut').innerHTML =
+        `<span class="good">${proofLine(r)}</span><br>${verdict}` + (tradeLines ? `<br><span class="dim">${tradeLines}</span>` : '');
+    } catch (e) {
+      $('proofMeta').textContent = '';
+      $('proofOut').textContent = `proof failed: ${(e as Error).message}`;
+    }
+  };
+
+  $('draftPlan').onclick = async () => {
+    const sym = ($('proofSym') as HTMLSelectElement).value;
+    if (!sym) return;
+    $('proofMeta').textContent = 'drafting…';
+    try {
+      const r = await fetch(`/api/autoplan?symbol=${encodeURIComponent(sym)}`).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      const t = r.targets as Targets;
+      $('proofMeta').textContent = `walk-forward · drafted from the first half (σ ${r.sigmaPct}%/day, anchor ${r.anchor}) · graded on ${r.proof.points} later closes it never saw · ${r.mock ? 'MOCK history' : r.source} · live price ${r.price}`;
+      $('proofOut').innerHTML =
+        `DRAFT · buy ${t.buy.low}-${t.buy.high} · sell ${t.sell.low}-${t.sell.high} · stop ${t.stop}<br>` +
+        `<span class="good">${proofLine(r.proof)}</span><br>` +
+        (r.proof.buys === 0
+          ? 'The draft never fired — no close in the graded half landed inside its zones.'
+          : 'Drafted from the first half alone, graded on the half it never saw.') +
+        ` <button id="useDraft">Use these zones</button>`;
+      $('useDraft').onclick = async () => {
+        const problems = validateTargets(t, r.price);
+        if (problems.length) {
+          $('proofMeta').textContent = `not saved — against today's price the draft fails the app's own checks: ${problems.join(', ')}. It stays a rehearsal.`;
+          return;
+        }
+        const targets = ((await get('targets')) ?? {}) as Record<string, Targets>;
+        targets[sym] = t;
+        await put('targets', targets);
+        state.targets = targets;
+        renderTargets();
+        $('proofMeta').textContent = `saved — ${sym} now runs the drafted plan, live on the glasses' next poll.`;
+      };
+    } catch (e) {
+      $('proofMeta').textContent = '';
+      $('proofOut').textContent = `draft failed: ${(e as Error).message}`;
+    }
+  };
+
+  $('abProof').onclick = async () => {
+    const sym = ($('proofSym') as HTMLSelectElement).value;
+    if (!sym) return;
+    $('proofMeta').textContent = 'refereeing…';
+    try {
+      const r = await fetch(`/api/abproof?symbol=${encodeURIComponent(sym)}`).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      const line = (side: any) =>
+        `${side.label.toUpperCase()} · buy ${side.targets.buy.low}-${side.targets.buy.high} · sell ${side.targets.sell.low}-${side.targets.sell.high}${side.targets.stop ? ` · stop ${side.targets.stop}` : ''}<br>${proofLine(side.proof)}`;
+      const verdict =
+        r.winner === 'tie'
+          ? 'Dead heat — the two plans finished within 0.05 pts of each other.'
+          : r.winner === 'a'
+            ? `Your zones win by ${r.margin.toFixed(2)} pts. The draft bows to the human.`
+            : `The auto-draft wins by ${(-r.margin).toFixed(2)} pts. Worth a look before you trade your own.`;
+      $('proofMeta').textContent = `${r.a.proof.points} graded closes (the half the draft never saw) · ${r.mock ? 'MOCK history' : r.source} · same days, same engine, both plans`;
+      $('proofOut').innerHTML = `${line(r.a)}<br><br>${line(r.b)}<br><br><span class="good">${verdict}</span>`;
+    } catch (e) {
+      $('proofMeta').textContent = '';
+      $('proofOut').textContent = `A/B failed: ${(e as Error).message}`;
+    }
+  };
+
+  $('mcProof').onclick = async () => {
+    const sym = ($('proofSym') as HTMLSelectElement).value;
+    if (!sym) return;
+    $('proofMeta').textContent = 'simulating 1,000 months…';
+    try {
+      const r = await fetch(`/api/montecarlo?symbol=${encodeURIComponent(sym)}`).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      const t = r.targets as Targets;
+      $('proofMeta').textContent = `${r.runs} synthetic months from ${sym}'s ${r.points} real daily returns, reshuffled, starting at today's close · zones buy ${t.buy.low}-${t.buy.high} · sell ${t.sell.low}-${t.sell.high}${t.stop ? ` · stop ${t.stop}` : ''} · ${r.mock ? 'MOCK history' : r.source}`;
+      $('proofOut').innerHTML =
+        `<span class="good">${monteCarloLine(r)}</span><br>` +
+        `The plan traded in ${r.firedPct.toFixed(0)}% of those months · bad-luck case (10th pct) ${r.p10PlanPct > 0 ? '+' : ''}${r.p10PlanPct.toFixed(1)}% · median hold ${r.medianHoldPct > 0 ? '+' : ''}${r.medianHoldPct.toFixed(1)}%.<br>` +
+        `<span class="dim">A stress test built from the asset's own moves — not a forecast. Same seed, same data, same answer, every time.</span>`;
+    } catch (e) {
+      $('proofMeta').textContent = '';
+      $('proofOut').textContent = `Monte Carlo failed: ${(e as Error).message}`;
+    }
+  };
+
+  $('optPlan').onclick = async () => {
+    const sym = ($('proofSym') as HTMLSelectElement).value;
+    if (!sym) return;
+    $('proofMeta').textContent = 'fitting widths on the first half…';
+    try {
+      const r = await fetch(`/api/optimize?symbol=${encodeURIComponent(sym)}`).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      const t = r.targets as Targets;
+      $('proofMeta').textContent = `width sweep on the first half (σ ${r.sigmaPct}%/day, anchor ${r.anchor}) · winner width ×${r.width} · graded on ${r.proof.points} unseen closes · live price ${r.price}`;
+      $('proofOut').innerHTML =
+        `OPTIMIZED DRAFT · buy ${t.buy.low}-${t.buy.high} · sell ${t.sell.low}-${t.sell.high} · stop ${t.stop}<br>` +
+        `fitted half: <span class="good">${proofLine(r.train)}</span><br>` +
+        `unseen half: <span class="good">${proofLine(r.proof)}</span><br>` +
+        (r.proof.planPct >= r.train.planPct
+          ? 'The fit held up on days it never saw.'
+          : 'The fit faded on unseen days — that gap is exactly what walk-forward grading exists to show.') +
+        ` <button id="useOpt">Use these zones</button>`;
+      $('useOpt').onclick = async () => {
+        const problems = validateTargets(t, r.price);
+        if (problems.length) {
+          $('proofMeta').textContent = `not saved — against today's price the optimized draft fails the app's own checks: ${problems.join(', ')}. It stays a rehearsal.`;
+          return;
+        }
+        const targets = ((await get('targets')) ?? {}) as Record<string, Targets>;
+        targets[sym] = t;
+        await put('targets', targets);
+        state.targets = targets;
+        renderTargets();
+        $('proofMeta').textContent = `saved — ${sym} now runs the optimized plan, live on the glasses' next poll.`;
+      };
+    } catch (e) {
+      $('proofMeta').textContent = '';
+      $('proofOut').textContent = `optimize failed: ${(e as Error).message}`;
+    }
   };
 
   $('mock').onclick = async () => {

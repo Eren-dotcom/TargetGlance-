@@ -38,8 +38,8 @@ const base = (): ViewState => ({
   flash: null,
   toast: null,
   trades: [
-    { symbol: 'NVDA', side: 'BUY', qty: 4, price: 119.4, pnl: 0, ts: new Date().toISOString() },
-    { symbol: 'SOL', side: 'SELL', qty: 5, price: 181.2, pnl: 127.2, ts: new Date().toISOString() },
+    { symbol: 'NVDA', side: 'BUY', qty: 4, price: 119.4, pnl: 0, ts: new Date().toISOString(), reason: 'zone' },
+    { symbol: 'SOL', side: 'SELL', qty: 5, price: 181.2, pnl: 127.2, ts: new Date().toISOString(), reason: 'zone' },
   ],
   now: Date.now(),
 });
@@ -102,7 +102,7 @@ describe('layout fits 576×288', () => {
   it('fits the vertical budget at the firmware line height of 27 px', () => {
     // Every physical line — blank spacers included — is 27 px tall, so 10 lines is the max.
     const fiveTrades = Array.from({ length: 5 }, (_, i) => ({
-      symbol: 'NVDA', side: i % 2 ? ('SELL' as const) : ('BUY' as const), qty: 4, price: 119.4, pnl: i ? 127.2 : 0, ts: new Date().toISOString(),
+      symbol: 'NVDA', side: i % 2 ? ('SELL' as const) : ('BUY' as const), qty: 4, price: 119.4, pnl: i ? 127.2 : 0, ts: new Date().toISOString(), reason: 'zone' as const,
     }));
     const cases: ViewState[] = [
       { ...base(), screen: 'watch' },

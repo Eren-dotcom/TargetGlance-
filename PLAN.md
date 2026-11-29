@@ -695,3 +695,72 @@ Three additions, each aimed at a judging line:
 
 Also in this round: the dev server and the standalone proxy both start the bot poller
 (no token → silent no-op), and the companion gained a Telegram status section.
+
+## 25. Round nine — prove the plan (2026-11-28, late)
+
+Differentiation round: the G2 finance shelf already has prices, charts, paper trades and
+even Telegram mirrors (GlanceFi, MarketGlimpse, HeadsUp Pay). What none of them do:
+**Plan → Proof → Alert → Grade.**
+
+- `src/core/backtest.ts`: replays the untouched live engine (`pollAlert`) and paper book
+  (`buy`/`sell`/`sizeQty`/`ladderFor`) over historical closes. First bar is a baseline,
+  exactly like the glasses' wake-up poll. `proofLine()` renders the one-line verdict.
+- `src/core/discipline.ts`: grades the journal — zone + stop trades are on-plan, manual
+  trades are the impulse; score is null (not 100) before the first trade.
+- `GET /api/backtest?symbol=` replays the *stored* targets (defaults if none) over the
+  1M daily closes from the existing `candlesFor` chain. Verified live on real Yahoo
+  closes: NVDA zones 155-162 / 164-168 / stop 140 → BUY 3 @156.14, STOP @125.53,
+  BUY 3 @155.38, still open → plan −1.06% vs hold −30.13%. The stop doing its job in a
+  crash month is the honest headline; proof promises damage shown in advance, not profit.
+- Surfaces: companion PLAN PROOF card (full trade list + verdict sentence) and DISCIPLINE
+  line; glasses detail screen proof line under the zones; Portfolio discipline line;
+  Telegram `/proof SYMBOL`.
+- Daily-close limit, stated plainly: the live engine's wild-move hold needs two polls
+  inside a zone, so a one-day V-dip does not fire in proof — the same conservatism the
+  live app shows, kept deliberately rather than replaying with friendlier rules.
+
+## 26. Round ten — Telegram removed (2026-11-29)
+
+At the user's direction, the Telegram bot is removed from the project entirely:
+`src/server/telegram.ts` and `tests/telegram.test.ts` deleted; webhook + status routes
+out of the handler; poller startup out of the dev server and standalone proxy; the
+companion's Telegram section and the `.env.example` vars gone; README, submission copy
+and the demo script scrubbed (storyboard shot 8 is now the BTC cross-market proof).
+Reason: the bot could never be verified live from this environment (connector
+path-segment swap fault, token proven valid by the user's own browser test), and an
+unverifiable feature was costing the project its focus. This also gives up the
+hackathon's Best Telegram Integration prize — a deliberate trade for a tighter,
+fully-verified entry. Suite after removal: 154 passed + 1 skipped = 155.
+
+## 27. Round eleven — Auto-Plan + A/B Proof (2026-11-29)
+
+User picked "Auto-Plan + A/B Proof" from the post-removal ideas. `src/core/autoplan.ts`:
+`dailySigma` (stdev of daily close returns), `draftPlan` (zones at σ steps: buy 1–2σ
+under, sell 2–3σ over, stop 3σ under, σ clamped 1–8%/day, draft must pass
+`validateTargets`), `compareProofs` (winner by plan return, 0.05-pt tie band).
+Endpoints `/api/autoplan` and `/api/abproof` are **walk-forward**: the draft is built
+only from the first half of the 1M window (σ + anchor at the split) and graded by the
+untouched replay over the second half. First cut graded a draft anchored at today's
+price on last month's bars — structurally rigged (0 fires on NVDA/BTC/SOL in a
+trending month); the walk-forward split fixed the contest, not the numbers. Live
+2026-11-29: NVDA draft (anchor 166.19, σ 3.67%) → 2 buys, 1 stop, −0.45% vs hold
+−9.45% on the unseen half; A/B: draft beat the user's zones by 0.61 pts; BTC draft
+1 buy, −0.01% vs −5.16%. Companion: Draft + A/B buttons in the Plan Proof card;
+adopting a draft still requires passing `validateTargets` against the live price.
+Suite: 160 passed with the dev server up (159 + 1 skipped without).
+
+## 28. Round twelve — the Proof Lab: Monte Carlo + Optimizer (2026-11-29)
+
+User picked "Proof Lab" from the ultra-advanced list. `src/core/montecarlo.ts`:
+mulberry32 seeded RNG + bootstrap — synthetic months start at today's close and
+apply the window's real daily returns in shuffled order, replayed through the
+untouched engine. Summary: beat-hold %, median/p10/worst plan %, median hold %,
+fired %. Live NVDA (story zones): beat hold 86.6% of 1,000 months, median plan 0%,
+worst −1.66%, median hold −32.7%, fired 29.7%. Endpoint ~2s incl. vendor fetch.
+Optimizer (`optimizePlan` in autoplan.ts): draft width swept ×0.5–×2 on the train
+half, winner graded on the unseen half; width 1 is always a candidate, so the
+winner never loses to the standard draft in-sample (tested invariant). Objective
+is plan return alone, so in a crash the winner can be the plan that barely trades
+— NVDA picked ×0.5 (train 0% vs hold −22.8%, unseen −0.38% vs −9.45%); the train
+proof line shows the buy count, so a quiet winner is visible as quiet. Companion:
+🎲 Monte Carlo and 🧪 Optimize buttons in the Plan Proof card. Suite: 167 passed.

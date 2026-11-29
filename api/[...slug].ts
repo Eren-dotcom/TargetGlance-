@@ -7,8 +7,7 @@
  * function's memory (the store's disk write lands in /tmp and is a bonus, exactly as
  * its own comment says). A cold start resets Judge Mode simulations and any state
  * that was never written through — acceptable for the hosted demo; `npm run dev` or
- * `npm run proxy` remain the full-fidelity hosts, and Telegram alert pushes run on
- * those (the bot's webhook half — /start, phrases, /status — works here).
+ * `npm run proxy` remain the full-fidelity hosts.
  */
 import { handle } from '../src/server/handler.ts';
 import { createStore } from '../src/server/store.ts';
